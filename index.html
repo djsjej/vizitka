@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Космический шутер</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: monospace;
+    color: #fff;
+  }
+  #game {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    background: #000;
+  }
+  #hud {
+    position: fixed;
+    top: 8px;
+    left: 12px;
+    font-size: 16px;
+    color: #fff;
+    pointer-events: none;
+    user-select: none;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    background: rgba(0, 0, 0, 0.85);
+    color: #fff;
+    text-align: center;
+    padding: 20px;
+    box-sizing: border-box;
+  }
+  #overlay.hidden { display: none; }
+  #overlay h1 { margin: 0 0 12px; font-size: 28px; }
+  #overlay p { margin: 6px 0; font-size: 14px; line-height: 1.5; }
+  #overlay button {
+    margin-top: 18px;
+    padding: 10px 22px;
+    font-family: monospace;
+    font-size: 16px;
+    background: #fff;
+    color: #000;
+    border: none;
+    cursor: pointer;
+  }
+  #overlay button:hover { background: #ccc; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">Очки: 0</div>
+<div id="overlay">
+  <h1 id="title">Космический шутер</h1>
+  <p id="msg">Стрелки ← → — движение<br>Пробел — стрельба</p>
+  <p id="finalScore"></p>
+  <button id="startBtn">Начать игру</button>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const hud = document.getElementById('hud');
+  const overlay = document.getElementById('overlay');
+  const titleEl = document.getElementById('title');
+  const msgEl = document.getElementById('msg');
+  const finalScoreEl = document.getElementById('finalScore');
+  const startBtn = document.getElementById('startBtn');
+
+  let W = 0, H = 0;
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const keys = Object.create(null);
+  window.addEventListener('keydown', e => {
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space') {
+      e.preventDefault();
+    }
+    keys[e.code] = true;
+  });
+  window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+  const state = {
+    mode: 'menu',
+    player: null,
+    bullets: [],
+    asteroids: [],
+    score: 0,
+    spawnTimer: 0,
+    shootCooldown: 0,
+  };
+
+  function makePlayer() {
+    return {
+      x: W / 2,
+      y: H - 60,
+      w: 28,
+      h: 28,
+      speed: 360,
+    };
+  }
+
+  function reset() {
+    state.player = makePlayer();
+    state.bullets = [];
+    state.asteroids = [];
+    state.score = 0;
+    state.spawnTimer = 0;
+    state.shootCooldown = 0;
+  }
+
+  function startGame() {
+    reset();
+    state.mode = 'playing';
+    overlay.classList.add('hidden');
+  }
+
+  function gameOver() {
+    state.mode = 'gameover';
+    titleEl.textContent = 'Game Over';
+    msgEl.innerHTML = '';
+    finalScoreEl.textContent = 'Финальный счёт: ' + state.score;
+    startBtn.textContent = 'Играть снова';
+    overlay.classList.remove('hidden');
+  }
+
+  startBtn.addEventListener('click', startGame);
+
+  function spawnAsteroid() {
+    const r = 12 + Math.random() * 18;
+    state.asteroids.push({
+      x: Math.random() * (W - r * 2) + r,
+      y: -r,
+      r,
+      vy: 100 + Math.random() * 120,
+    });
+  }
+
+  function shoot() {
+    const p = state.player;
+    state.bullets.push({ x: p.x, y: p.y - p.h / 2, vy: -600, w: 3, h: 12 });
+    state.shootCooldown = 0.22;
+  }
+
+  function rectCircleHit(rx, ry, rw, rh, cx, cy, cr) {
+    const nx = Math.max(rx - rw / 2, Math.min(cx, rx + rw / 2));
+    const ny = Math.max(ry - rh / 2, Math.min(cy, ry + rh / 2));
+    const dx = cx - nx, dy = cy - ny;
+    return dx * dx + dy * dy <= cr * cr;
+  }
+
+  function update(dt) {
+    if (state.mode !== 'playing') return;
+
+    const p = state.player;
+    let dir = 0;
+    if (keys['ArrowLeft']) dir -= 1;
+    if (keys['ArrowRight']) dir += 1;
+    p.x += dir * p.speed * dt;
+    if (p.x < p.w / 2) p.x = p.w / 2;
+    if (p.x > W - p.w / 2) p.x = W - p.w / 2;
+    p.y = H - 60;
+
+    state.shootCooldown -= dt;
+    if (keys['Space'] && state.shootCooldown <= 0) shoot();
+
+    for (const b of state.bullets) b.y += b.vy * dt;
+    state.bullets = state.bullets.filter(b => b.y + b.h > 0);
+
+    state.spawnTimer -= dt;
+    if (state.spawnTimer <= 0) {
+      spawnAsteroid();
+      state.spawnTimer = 0.5 + Math.random() * 0.7;
+    }
+
+    for (const a of state.asteroids) a.y += a.vy * dt;
+    state.asteroids = state.asteroids.filter(a => a.y - a.r < H);
+
+    for (let i = state.asteroids.length - 1; i >= 0; i--) {
+      const a = state.asteroids[i];
+      let killed = false;
+      for (let j = state.bullets.length - 1; j >= 0; j--) {
+        const b = state.bullets[j];
+        if (rectCircleHit(b.x, b.y, b.w, b.h, a.x, a.y, a.r)) {
+          state.bullets.splice(j, 1);
+          killed = true;
+          break;
+        }
+      }
+      if (killed) {
+        state.asteroids.splice(i, 1);
+        state.score += 10;
+      }
+    }
+
+    for (const a of state.asteroids) {
+      if (rectCircleHit(p.x, p.y, p.w, p.h, a.x, a.y, a.r)) {
+        gameOver();
+        return;
+      }
+    }
+
+    hud.textContent = 'Очки: ' + state.score;
+  }
+
+  function drawPlayer(p) {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - p.h / 2);
+    ctx.lineTo(p.x + p.w / 2, p.y + p.h / 2);
+    ctx.lineTo(p.x - p.w / 2, p.y + p.h / 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+
+    if (state.mode === 'playing' || state.mode === 'gameover') {
+      ctx.fillStyle = '#fff';
+      for (const b of state.bullets) {
+        ctx.fillRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h);
+      }
+      for (const a of state.asteroids) {
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (state.player) drawPlayer(state.player);
+    }
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
